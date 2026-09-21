@@ -54,8 +54,11 @@ class _AppPopupState extends State<AppPopup> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((timeStamp) {
-      // 获取弹窗尺寸
-      _popupSize = _getWidgetRect(_popupKey)?.size;
+      // KeepAlive 中未绘制页面的全局坐标可能是 NaN，尺寸必须直接取布局结果。
+      final renderObj = _popupKey.currentContext?.findRenderObject();
+      if (renderObj is RenderBox && renderObj.hasSize) {
+        _popupSize = renderObj.size;
+      }
       // 获取到之后就隐藏
       if (mounted) setState(() => _firstVisible = true);
     });
@@ -312,8 +315,9 @@ class _AppPopupState extends State<AppPopup> {
 
   Rect? _getWidgetRect(GlobalKey key) {
     final renderObj = key.currentContext?.findRenderObject();
-    if (renderObj is! RenderBox) return null;
-    Offset position = renderObj.localToGlobal(Offset.zero);
+    if (renderObj is! RenderBox || !renderObj.hasSize) return null;
+    final position = renderObj.localToGlobal(Offset.zero);
+    if (!position.isFinite) return null;
     return position & renderObj.size;
   }
 

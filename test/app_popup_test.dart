@@ -9,6 +9,94 @@ const _nestedPortalLabel = PortalLabel('bounded-test-portal');
 const _windowSize = Size(800, 600);
 
 void main() {
+  testWidgets('KeepAlive后台重新创建弹层后返回页面仍可展开和点击', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = _windowSize;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    ScreenUtil.refresh();
+
+    final controller = PageController();
+    final popupEnabled = ValueNotifier(true);
+    addTearDown(controller.dispose);
+    addTearDown(popupEnabled.dispose);
+    var taps = 0;
+    await tester.pumpWidget(
+      BaseApp(
+        designSize: _windowSize,
+        builder: (_, navigatorKey) => MaterialApp(
+          navigatorKey: navigatorKey,
+          home: Scaffold(
+            body: PageView(
+              controller: controller,
+              children: [
+                KeepAliveWrapper(
+                  child: ValueListenableBuilder<bool>(
+                    valueListenable: popupEnabled,
+                    builder: (_, enabled, child) => Stack(
+                      children: [
+                        if (enabled)
+                          Positioned(
+                            left: 620,
+                            top: 500,
+                            child: _popup(
+                              keepAnchor: false,
+                              contentSize: const Size(120, 180),
+                              portalLabels: const [PortalLabel.main],
+                              alignment: PopupAlignment.topCenter,
+                              popupContent: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () => taps++,
+                                child: const SizedBox(
+                                  width: 120,
+                                  height: 180,
+                                  child: ColoredBox(color: Colors.white),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox.expand(),
+                const SizedBox.expand(),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    controller.jumpToPage(2);
+    await tester.pumpAndSettle();
+    popupEnabled.value = false;
+    await tester.pumpAndSettle();
+    popupEnabled.value = true;
+    await tester.pumpAndSettle();
+
+    // 确认弹层确实在 PageView 保留的后台页面中创建，未取得有效全局坐标。
+    final hiddenTrigger = tester.renderObject<RenderBox>(
+      find.byKey(_triggerKey, skipOffstage: false),
+    );
+    expect(hiddenTrigger.localToGlobal(Offset.zero).isFinite, isFalse);
+
+    controller.jumpToPage(0);
+    await tester.pumpAndSettle();
+    await _openPopup(tester);
+
+    final trigger = tester.getRect(find.byKey(_triggerKey));
+    final content = tester.getRect(find.byKey(_contentKey));
+    expect(content.size, const Size(120, 180));
+    expect(content.bottom, closeTo(trigger.top - 2, 0.01));
+    expect(content.center.dx, closeTo(trigger.center.dx, 0.01));
+    await tester.tap(find.byKey(_contentKey));
+    expect(taps, 1);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('显式关闭边界平移时保持锚点位置和原有向上翻转行为', (tester) async {
     await _pumpPopup(tester, keepAnchor: true);
     await _openPopup(tester);
