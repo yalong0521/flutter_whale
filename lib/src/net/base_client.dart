@@ -303,7 +303,7 @@ abstract class BaseClient {
           onSendProgress: onSendProgress,
           onReceiveProgress: onReceiveProgress,
         )
-        .then(
+        .then<Object>(
           (response) {
             if (showLoading) {
               if (context == null) {
@@ -322,29 +322,28 @@ abstract class BaseClient {
                 DialogUtil.hideLoading(context: context);
               }
             }
-            return _onError(e);
+            return requestErrorWrapper<T>(e);
           },
         );
-    if (response.statusCode == 200) {
+    if (response is ErrorResponse<T>) return response;
+    final httpResponse = response as Response;
+    if (httpResponse.statusCode == 200) {
       try {
         // 不解析，返回原始数据
-        if (original) return SuccessResponse(parser(response.data));
-        return responseWrapper(response.data, parser, extra);
+        if (original) return SuccessResponse(parser(httpResponse.data));
+        return responseWrapper(httpResponse.data, parser, extra);
       } on Error catch (e) {
         logger.logE(
           '${e.toString()}${Platform.lineTerminator}${e.stackTrace?.toString()}',
           path: kHttpClientLogPath,
         );
-        return ErrorResponse(errorMsg: '数据解析异常');
+        return parseErrorWrapper<T>(e);
       } on Exception catch (e) {
         logger.logE(e.toString(), path: kHttpClientLogPath);
-        return ErrorResponse(errorMsg: '数据解析异常');
+        return parseErrorWrapper<T>(e);
       }
     } else {
-      return ErrorResponse(
-        errorCode: response.statusCode?.toString(),
-        errorMsg: response.statusMessage,
-      );
+      return requestErrorWrapper<T>(httpResponse);
     }
   }
 
@@ -354,13 +353,21 @@ abstract class BaseClient {
     dynamic extra,
   );
 
-  Response _onError(dynamic error) {
-    if (error is DioException) {
-      return Response(
-        requestOptions: error.requestOptions,
-        statusMessage: getDioErrorDesc(error),
+  /// 在异常被转成提示文案前，允许业务客户端保留其来源和 HTTP 状态。
+  ErrorResponse<T> requestErrorWrapper<T>(Object error) {
+    if (error is Response) {
+      return ErrorResponse(
+        errorCode: error.statusCode?.toString(),
+        errorMsg: error.statusMessage,
       );
     }
-    return Response(requestOptions: RequestOptions(), statusMessage: 'unknown');
+    if (error is DioException) {
+      return ErrorResponse(errorMsg: getDioErrorDesc(error));
+    }
+    return ErrorResponse(errorMsg: 'unknown');
   }
+
+  /// 解析失败不能据此推断写请求未执行。
+  ErrorResponse<T> parseErrorWrapper<T>(Object error) =>
+      ErrorResponse(errorMsg: '数据解析异常');
 }
